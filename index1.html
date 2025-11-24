@@ -1,0 +1,1289 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>決定ルーレット (演出強化版)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700;800&display=swap');
+        
+        /* 共通のフォントと背景設定 */
+        body {
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            background-color: #f8fafc; /* Very light blue background */
+            touch-action: manipulation;
+            overflow-x: hidden;
+        }
+
+        /* ルーレット本体の影とアニメーション */
+        canvas {
+            max-width: 100%;
+            height: auto;
+            filter: drop-shadow(0 15px 25px rgba(0, 0, 0, 0.15));
+            transition: all 0.5s ease-in-out;
+        }
+
+        /* 演出のためのCSS */
+        .spinning-active {
+            /* スピン開始時の演出 (シャドウ強調) */
+            box-shadow: 0 0 40px rgba(16, 185, 129, 0.7), 0 0 20px rgba(0, 0, 0, 0.2);
+            animation: pulse-border 1.5s infinite alternate ease-in-out;
+        }
+        
+        @keyframes pulse-border {
+            from { border-color: #f1f5f9; }
+            to { border-color: #10b981; /* Teal-500 */ }
+        }
+
+        /* モーダル背景 */
+        .modal-overlay {
+            background-color: rgba(15, 23, 42, 0.9); /* 濃い背景で集中 */
+            backdrop-filter: blur(12px);
+            transition: opacity 0.5s ease;
+        }
+        
+        /* 当選発表前の画面全体を暗転させる演出 */
+        .reveal-overlay {
+            position: fixed;
+            inset: 0;
+            background-color: rgba(0, 0, 0, 0.9);
+            z-index: 50; 
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+        .reveal-overlay.active {
+            opacity: 1;
+        }
+
+        /* 紙吹雪アニメーション (変更なし) */
+        @keyframes confetti-fall {
+            0% { transform: translateY(-10vh) rotate(0deg); opacity: 1; }
+            100% { transform: translateY(100vh) rotate(720deg); opacity: 0; }
+        }
+        .confetti {
+            position: fixed;
+            width: 10px;
+            height: 10px;
+            top: -10px;
+            z-index: 9999;
+            pointer-events: none;
+        }
+
+        /* トグルスイッチやスクロールバーのスタイル (省略) */
+        .toggle-checkbox:checked { right: 0; border-color: #0d9488; }
+        .toggle-checkbox:checked + .toggle-label { background-color: #0d9488; }
+        .exclude-checkbox:checked { background-color: #fca5a5; }
+        .exclude-checkbox:checked + .exclude-label { background-color: #f87171; }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f5f9; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        
+        /* 全画面表示モードのスタイル */
+        body.is-fullscreen { overflow: hidden; }
+        
+        #rouletteVisuals.fullscreen-active {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background-color: #0f172a; /* Slate-900 dark background for presentation */
+            z-index: 40;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            border-radius: 0;
+            border: none !important; /* 演出中は境界線を消す */
+            box-shadow: none !important;
+            animation: none !important;
+        }
+        
+        #rouletteVisuals.fullscreen-active #wheelContainer {
+             width: 100%;
+             height: 100%;
+             max-width: 80vh; 
+             display: flex;
+             align-items: center;
+             justify-content: center;
+        }
+        
+        #rouletteVisuals.fullscreen-active #spinBtn,
+        #rouletteVisuals.fullscreen-active .history-mini,
+        #rouletteVisuals.fullscreen-active .info-panel {
+            display: none;
+        }
+        
+        .spin-message { display: none; }
+        #rouletteVisuals.fullscreen-active .spin-message {
+            display: block;
+            color: white;
+            font-size: 1.75rem;
+            font-weight: 800; /* Extra bold */
+            margin-bottom: 30px;
+            text-shadow: 0 4px 6px rgba(0,0,0,0.4);
+        }
+
+        .card {
+            background-color: #ffffff;
+            border-radius: 1.5rem; /* rounded-3xl */
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
+            padding: 1.5rem; /* p-6 */
+        }
+        
+        .card-header {
+            border-bottom: 2px solid #f1f5f9;
+            padding-bottom: 0.75rem;
+            margin-bottom: 1rem;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center py-8 px-4 md:px-6 text-gray-800">
+
+    <!-- Header (省略) -->
+    <header class="mb-8 text-center w-full max-w-7xl flex flex-col sm:flex-row justify-between items-center border-b pb-4 border-gray-200">
+        <div class="text-left mb-3 sm:mb-0">
+            <h1 class="text-4xl font-extrabold text-teal-700 leading-tight">公平決定ルーレット</h1>
+            <p class="text-sm text-gray-500 mt-1">チームの意思決定を支援する、監査対応版ルーレット</p>
+        </div>
+        <div class="text-right flex items-center gap-3">
+             <button onclick="clearHistory()" class="text-sm text-gray-400 hover:text-red-500 underline font-medium transition">履歴全消去</button>
+             <button onclick="document.getElementById('importModal').classList.toggle('hidden');" class="text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1.5 rounded-xl font-bold transition whitespace-nowrap">
+                リスト管理
+            </button>
+        </div>
+    </header>
+
+    <!-- 当選発表前のオーバーレイ (演出用) -->
+    <div id="revealOverlay" class="reveal-overlay hidden"></div>
+
+    <div class="w-full max-w-7xl grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
+        
+        <!-- Column 1: Roulette Visuals & Settings -->
+        <div class="flex flex-col gap-8 lg:col-span-1 order-1">
+            <!-- Roulette Visuals Card -->
+            <div id="rouletteVisuals" class="card flex flex-col items-center justify-center relative transition-all duration-300 p-6 sm:p-8 border-4 border-teal-50 shadow-2xl">
+                <!-- Fullscreen Message: 全画面モードでのみ表示 -->
+                <div class="spin-message">運命の瞬間... 抽選中！</div>
+
+                <div id="wheelContainer" class="relative w-full max-w-[400px] aspect-square mb-8 mt-4">
+                    <!-- Pointer (矢印) -->
+                    <div class="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-4 z-10 filter drop-shadow-lg pointer-events-none">
+                        <svg width="60" height="75" viewBox="0 0 40 50" fill="none">
+                            <path d="M20 50L0 15C0 6.71573 8.9543 0 20 0C31.0457 0 40 6.71573 40 15L20 50Z" fill="#ef4444"/>
+                            <circle cx="20" cy="15" r="7" fill="white"/>
+                            <circle cx="20" cy="15" r="4" fill="#ef4444"/>
+                        </svg>
+                    </div>
+                    <!-- ルーレット描画領域 -->
+                    <canvas id="rouletteCanvas" width="800" height="800"></canvas>
+                </div>
+
+                <!-- スタートボタン -->
+                <button id="spinBtn" class="w-full max-w-xs bg-gradient-to-r from-teal-500 to-green-500 hover:from-teal-600 hover:to-green-600 text-white font-extrabold py-4 px-8 rounded-full shadow-lg transform transition active:scale-95 text-xl disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none flex items-center justify-center gap-2">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+                    <span>決定する！</span>
+                </button>
+                
+                 <!-- 情報パネル -->
+                <div class="info-panel mt-6 w-full flex justify-around text-center border-t pt-4 border-gray-100">
+                     <div>
+                        <p class="text-xs font-bold text-gray-500">抽選対象</p>
+                        <p id="eligibleCount" class="text-2xl font-extrabold text-teal-600">0</p>
+                    </div>
+                    <div>
+                        <p class="text-xs font-bold text-gray-500">合計人数</p>
+                        <p id="itemCount" class="text-2xl font-extrabold text-gray-700">0</p>
+                    </div>
+                </div>
+            </div>
+
+             <!-- Advanced Settings: 詳細な設定 (省略) -->
+            <div class="card border border-gray-100 p-6">
+                <h3 class="card-header text-lg font-extrabold text-teal-600 flex items-center gap-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path></svg>
+                    抽選設定
+                </h3>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
+                    
+                    <!-- 当選者削除トグル -->
+                    <div class="flex items-center justify-between p-3 bg-teal-50 rounded-xl border border-teal-100 col-span-full">
+                        <span class="text-sm text-teal-800 font-bold">当選時にリストから削除</span>
+                        <div class="relative inline-block w-10 align-middle select-none">
+                            <input type="checkbox" id="removeOnWinToggle" class="toggle-checkbox absolute block w-5 h-5 rounded-full bg-white border-2 appearance-none cursor-pointer" onchange="saveSettings()"/>
+                            <label for="removeOnWinToggle" class="toggle-label block overflow-hidden h-5 rounded-full bg-teal-200 cursor-pointer"></label>
+                        </div>
+                    </div>
+
+                    <!-- 効果音トグル -->
+                    <div class="flex items-center justify-between p-3 bg-gray-50 rounded-xl border border-gray-100">
+                        <span class="text-sm text-gray-600 font-medium">効果音を有効にする</span>
+                        <div class="relative inline-block w-10 align-middle select-none">
+                            <input type="checkbox" id="soundToggle" class="toggle-checkbox absolute block w-5 h-5 rounded-full bg-white border-2 appearance-none cursor-pointer" onchange="saveSettings()"/>
+                            <label for="soundToggle" class="toggle-label block overflow-hidden h-5 rounded-full bg-gray-300 cursor-pointer"></label>
+                        </div>
+                    </div>
+                     <!-- サウンドタイプ選択 -->
+                     <div class="flex items-center justify-between">
+                        <span class="text-sm text-gray-600 font-medium">音タイプ</span>
+                        <select id="soundTypeSelect" class="bg-gray-100 border-none text-gray-700 text-sm rounded-lg focus:ring-teal-500 focus:border-teal-500 block w-full max-w-[120px] p-2" onchange="updateSoundType(this.value)">
+                            <option value="classic">標準</option>
+                            <option value="game">ゲーム風</option>
+                            <option value="drum">パーカッション</option>
+                        </select>
+                    </div>
+
+                    <!-- 音量スライダー -->
+                    <div class="col-span-full">
+                        <div class="flex justify-between text-sm text-gray-500 mb-1 font-medium">
+                            <span>音量</span>
+                            <span id="volLabel" class="font-mono text-teal-600">50%</span>
+                        </div>
+                        <input type="range" id="volumeSlider" min="0" max="100" value="50" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-teal-500" oninput="updateVolume(this.value)">
+                    </div>
+                    
+                    <!-- 回転時間スライダー -->
+                    <div class="col-span-full">
+                         <div class="flex justify-between text-sm text-gray-500 mb-1 font-medium">
+                            <span>回転時間 (停止まで)</span>
+                            <span id="durationLabel" class="font-mono text-teal-600">4秒</span>
+                        </div>
+                        <input type="range" id="durationSlider" min="1" max="10" value="4" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-teal-500" oninput="updateDuration(this.value)">
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Column 2: List & Management (省略) -->
+        <div class="flex flex-col gap-8 lg:col-span-1 order-2">
+            
+             <!-- List Management Card: 参加者リストの管理 -->
+            <div class="card border border-gray-100 p-6">
+                <h3 class="card-header text-lg font-extrabold text-teal-600 mb-4 flex items-center gap-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354l-7.071 7.071m14.142 0L12 4.354m0 0v15.394"></path></svg>
+                    現在の参加者リスト
+                </h3>
+
+                 <!-- Manual Add -->
+                 <div class="flex gap-3 mb-4">
+                    <input type="text" id="itemInput" placeholder="氏名を入力..." class="flex-1 px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500 transition text-sm" onkeypress="handleEnter(event)">
+                    <button onclick="addItem()" class="bg-teal-500 hover:bg-teal-600 text-white px-5 py-2 rounded-xl font-bold transition shadow-md whitespace-nowrap text-sm active:scale-95">
+                        追加
+                    </button>
+                </div>
+                
+                <!-- Items List -->
+                <div class="bg-gray-50 rounded-xl border border-gray-200 h-64 overflow-y-auto p-3 custom-scrollbar" id="itemList">
+                    <p class="text-sm text-gray-500 p-2 text-center">リストなし</p>
+                </div>
+                
+                <div class="mt-4 flex justify-between items-center">
+                     <button onclick="openImportModal('export')" class="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700 transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
+                        エクスポート
+                    </button>
+                    <button onclick="resetItems()" class="text-sm text-red-500 hover:text-red-700 font-medium flex items-center gap-1 transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                        リストを空にする
+                    </button>
+                </div>
+            </div>
+
+            <!-- List Save/Load Card: 複数リストの保存・呼び出し (省略) -->
+            <div class="card border border-gray-100 p-6">
+                <h3 class="card-header text-lg font-extrabold text-blue-600 flex items-center gap-2">
+                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9.75 15H14.25L14.25 17M15 10H9M12 4V7M7 11V14M17 11V14M10 21H14C17.3137 21 20 18.3137 20 15V9C20 5.68629 17.3137 3 14 3H10C6.68629 3 4 5.68629 4 9V15C4 18.3137 6.68629 21 10 21Z"/></svg>
+                    保存済みリスト (テンプレート)
+                </h3>
+                
+                <div class="flex gap-3 mb-4 items-center">
+                    <input type="text" id="listNameInput" placeholder="新しいリスト名" class="flex-1 px-4 py-3 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <button onclick="saveCurrentList()" class="bg-blue-500 hover:bg-blue-600 text-white px-5 py-2 rounded-xl font-bold text-sm transition shadow-md whitespace-nowrap active:scale-95">
+                        保存
+                    </button>
+                </div>
+                
+                <div id="savedListsContainer" class="flex flex-col gap-2 h-32 overflow-y-auto p-3 custom-scrollbar bg-gray-50 rounded-xl border border-gray-200">
+                     <p class="text-sm text-gray-400 p-2">保存されたリストはありません。</p>
+                </div>
+            </div>
+        </div>
+
+         <!-- Column 3: History & Analytics (省略) -->
+        <div class="flex flex-col gap-8 lg:col-span-1 order-3">
+             <!-- Fairness Monitor Card: 当選回数カウンター -->
+            <div class="card border border-gray-100 p-6">
+                <h3 class="card-header text-lg font-extrabold text-pink-600 flex items-center gap-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+                    公平性モニター（当選回数）
+                </h3>
+                <div id="winCountList" class="flex flex-col gap-1 h-64 overflow-y-auto p-3 custom-scrollbar bg-gray-50 rounded-xl border border-gray-200">
+                     <p class="text-sm text-gray-500 p-2 text-center">リストが空です。</p>
+                </div>
+            </div>
+            
+             <!-- History Card: 履歴と検索機能 -->
+            <div class="card border border-gray-100 p-6">
+                <h3 class="card-header text-lg font-extrabold text-gray-700 flex items-center gap-2">
+                     <svg class="w-5 h-5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                    抽選履歴（監査ログ）
+                </h3>
+                
+                <!-- 検索フィールド -->
+                <input type="text" id="historySearchInput" placeholder="当選者名で検索..." class="w-full px-4 py-2.5 mb-4 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-gray-400 transition" oninput="updateHistoryUI()">
+                
+                <div id="historyListFull" class="flex flex-col gap-2 h-64 overflow-y-auto p-3 custom-scrollbar bg-gray-50 rounded-xl border border-gray-200">
+                     <p class="text-sm text-gray-500 p-2 text-center">履歴なし。</p>
+                </div>
+                 <p class="text-xs text-gray-500 mt-3 text-right">合計: <span id="totalHistoryCount" class="font-bold">0</span>件</p>
+            </div>
+            
+             <!-- 最近の履歴 (ミニ、ルーレット下から移動) -->
+            <div class="card border border-gray-100 p-6">
+                 <h3 class="card-header text-lg font-extrabold text-teal-600 flex items-center gap-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 8h10M7 12h10M7 16h10M19 6a2 2 0 00-2-2H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V6z"></path></svg>
+                    最近の当選者
+                </h3>
+                <div id="historyListMini" class="flex gap-2 overflow-x-auto pb-2 custom-scrollbar p-1">
+                    <span class="text-sm text-gray-400">履歴なし</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Result Modal: 当選発表 -->
+    <div id="resultModal" class="fixed inset-0 modal-overlay flex items-center justify-center z-[60] hidden opacity-0 transition-opacity duration-300">
+        <div class="bg-white rounded-3xl p-8 max-w-md w-full mx-4 text-center shadow-2xl transform scale-90 transition-transform duration-300 border-8 border-teal-500" id="modalContent">
+            <h3 class="text-xl font-bold text-gray-400 mb-4 tracking-widest uppercase">✨ Congratulation! ✨</h3>
+            <p id="spinTimestamp" class="text-sm text-gray-500 mb-4 font-mono">--:--:--</p>
+            <div id="resultText" class="text-6xl md:text-7xl font-black text-transparent bg-clip-text bg-gradient-to-br from-teal-600 to-green-600 mb-8 break-words leading-tight filter drop-shadow-lg">
+                <!-- Result here -->
+            </div>
+            
+            <button onclick="closeModal()" class="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-3 rounded-xl transition shadow-lg text-lg active:scale-95">
+                閉じる & リストに戻る
+            </button>
+            <p id="removeNotice" class="text-sm text-red-500 mt-4 font-bold hidden">※設定により、このメンバーはリストから自動的に削除されました</p>
+        </div>
+    </div>
+
+    <!-- Import Modal: ファイル/テキスト読み込み (省略) -->
+    <div id="importModal" class="fixed inset-0 modal-overlay flex items-center justify-center z-[70] hidden opacity-0 transition-opacity duration-300">
+        <div class="bg-white rounded-3xl p-8 max-w-lg w-full mx-4 shadow-2xl transform scale-90 transition-transform duration-300 border-4 border-teal-200" id="importModalContent">
+            <h3 class="text-xl font-bold text-gray-700 mb-2">参加者リストの読み込み / エクスポート</h3>
+            <p class="text-sm text-gray-500 mb-4">氏名を一行に一人ずつ入力または貼り付けてください。（対象外ステータスは読み込まれません）</p>
+
+            <textarea id="importTextArea" rows="10" placeholder="例：
+田中太郎
+佐藤花子
+山本一郎
+..." class="w-full p-4 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500 transition text-sm"></textarea>
+            
+            <div class="flex flex-wrap justify-end gap-3 mt-4">
+                 <button onclick="exportCurrentList()" class="bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold py-2 px-4 rounded-xl transition text-sm">
+                    リストをエクスポート
+                </button>
+                <button onclick="closeImportModal()" class="bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold py-2 px-4 rounded-xl transition text-sm">
+                    キャンセル
+                </button>
+                <button onclick="importItems()" class="bg-teal-600 hover:bg-teal-700 text-white font-bold py-2 px-4 rounded-xl transition shadow-md text-sm active:scale-95">
+                    リストを上書き読み込み
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- State Management ---
+        const STORAGE_KEY_ITEMS = 'roulette_app_people_v7_corp';
+        const STORAGE_KEY_SETTINGS = 'roulette_app_settings_people_v7_corp';
+        const STORAGE_KEY_HISTORY = 'roulette_app_history_people_v7_corp';
+        const STORAGE_KEY_SAVED_LISTS = 'roulette_app_saved_lists_v7_corp';
+
+        let items = []; // 参加者リスト
+        let history = []; // 抽選履歴
+        let savedLists = {}; // 保存済みリスト { listName: [items], ... }
+        let eligibleItems = []; // 抽選対象となるアイテム
+        let winningItemIndex = -1; // eligibleItems内でのインデックス
+        let isSpinning = false;
+        let isHighlighting = false; // 当選セグメント強調表示フラグ
+        
+        // 設定の状態
+        let settings = {
+            soundEnabled: true,
+            volume: 0.5,
+            soundType: 'classic',
+            duration: 4000, // 4秒
+            removeOnWin: true
+        };
+
+        // ルーレットの色のパレット (最大50名まで対応)
+        const palette = [
+            '#065f46', '#10b981', '#34d399', '#6ee7b7', '#a7f3d0', 
+            '#fcd34d', '#facc15', '#eab308', '#d97706', '#b45309',
+            '#ef4444', '#f87171', '#fca5a5', '#fecaca', '#fee2e2',
+            '#3b82f6', '#60a5fa', '#93c5fd', '#bfdbfe', '#dbeafe',
+            '#8b5cf6', '#a78bfa', '#c4b5fd', '#ddd6fe', '#ede9fe',
+            '#0f766e', '#0d9488', '#14b8a6', '#2dd4bf', '#5eead4',
+            '#22c55e', '#4ade80', '#86efac', '#bbf7d0', '#dcfce7',
+            '#f97316', '#fb923c', '#fdba74', '#fed7aa', '#ffedd5',
+            '#be123c', '#e11d48', '#f43f5e', '#fb7185', '#fda4af',
+            '#78716c', '#a8a29e', '#d6d3d1', '#e7e5e4', '#fafafa'
+        ];
+
+        
+        let canvas = document.getElementById('rouletteCanvas');
+        let ctx = canvas.getContext('2d');
+        let currentAngle = 0;
+        let animationId = null;
+        let audioCtx = null;
+        const centerX = canvas.width / 2;
+        const centerY = canvas.height / 2;
+        const radius = canvas.width / 2 - 24;
+
+        // --- Initialization (省略) ---
+        window.onload = () => {
+            loadData();
+            if (items.length === 0) {
+                // 初期データとして30人の名前を作成
+                for(let i=1; i<=30; i++) items.push(createItem(`社員${i}`));
+                saveItems();
+            }
+            prepareEligibleItems();
+            renderList();
+            drawRoulette();
+            updateHistoryUI();
+            updateWinCountUI(); 
+            applySettingsToUI();
+            renderSavedLists();
+        };
+
+        function createItem(text, isExcluded = false) {
+            return {
+                id: Date.now() + Math.random().toString(36).substr(2, 9),
+                text: text,
+                weight: 1, // 常に1 (均等抽選)
+                isExcluded: isExcluded, // 除外フラグ
+            };
+        }
+        
+        // 抽選対象リストを更新する
+        function prepareEligibleItems() {
+            eligibleItems = items.filter(item => !item.isExcluded);
+            document.getElementById('eligibleCount').innerText = eligibleItems.length;
+        }
+
+        // --- Storage & Data (省略) ---
+        function saveItems() { localStorage.setItem(STORAGE_KEY_ITEMS, JSON.stringify(items)); }
+        function saveSettingsState() { localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings)); }
+        function saveHistory() { localStorage.setItem(STORAGE_KEY_HISTORY, JSON.stringify(history)); }
+        function saveSavedLists() { localStorage.setItem(STORAGE_KEY_SAVED_LISTS, JSON.stringify(savedLists)); }
+
+        function loadData() {
+            const savedItems = localStorage.getItem(STORAGE_KEY_ITEMS);
+            if (savedItems) { 
+                try { 
+                    items = JSON.parse(savedItems); 
+                    // 互換性のため、isExcludedがないアイテムに追加
+                    items.forEach(item => {
+                        if (typeof item.isExcluded === 'undefined') item.isExcluded = false;
+                    });
+                } catch(e){} 
+            }
+            const savedSettings = localStorage.getItem(STORAGE_KEY_SETTINGS);
+            if (savedSettings) { try { settings = { ...settings, ...JSON.parse(savedSettings) }; } catch(e){} }
+            const savedHistory = localStorage.getItem(STORAGE_KEY_HISTORY);
+            if (savedHistory) { 
+                try { 
+                    history = JSON.parse(savedHistory); 
+                    // 過去の履歴にIDがない場合に追加 (公平性カウンターのため)
+                    history.forEach(h => {
+                        if (!h.id) {
+                            const foundItem = items.find(item => item.text === h.text);
+                            h.id = foundItem ? foundItem.id : h.text; // IDが見つからない場合は名前を使用
+                        }
+                    });
+                } catch(e){} 
+            }
+            const savedListsData = localStorage.getItem(STORAGE_KEY_SAVED_LISTS);
+            if (savedListsData) { try { savedLists = JSON.parse(savedListsData); } catch(e){} }
+        }
+
+
+        // --- Drawing Logic (描画ロジック: 均等セグメント) ---
+        function drawRoulette() {
+            const itemCount = eligibleItems.length;
+
+            if (itemCount === 0) {
+                // (リスト空の場合の描画処理: 省略)
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.beginPath();
+                ctx.arc(centerX, centerY, radius, 0, 2 * Math.PI);
+                ctx.fillStyle = '#f1f5f9';
+                ctx.fill();
+                ctx.fillStyle = '#94a3b8';
+                ctx.font = 'bold 36px "M PLUS Rounded 1c"';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('抽選対象者がいません', centerX, centerY);
+                document.getElementById('spinBtn').disabled = true;
+                return;
+            } else {
+                document.getElementById('spinBtn').disabled = false;
+            }
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            let startAngle = currentAngle;
+            const sliceAngle = (2 * Math.PI) / itemCount; // 均等な角度
+
+            for (let i = 0; i < itemCount; i++) {
+                const item = eligibleItems[i];
+                const endAngle = startAngle + sliceAngle;
+
+                ctx.beginPath();
+                ctx.moveTo(centerX, centerY);
+                ctx.arc(centerX, centerY, radius, startAngle, endAngle);
+                
+                // 当選セグメントの強調演出
+                if (isHighlighting && i === winningItemIndex) {
+                    // 強調時: 色を明るくし、光の円を描画
+                    const highlightColor = 'rgba(255, 255, 255, 0.8)';
+                    const baseColor = palette[i % palette.length];
+                    ctx.fillStyle = baseColor;
+                    
+                    // 光を点滅させる
+                    const flash = Math.abs(Math.sin(Date.now() / 150) * 0.5) + 0.5;
+                    ctx.shadowColor = highlightColor;
+                    ctx.shadowBlur = 40 * flash;
+                } else {
+                    ctx.fillStyle = palette[i % palette.length];
+                    ctx.shadowBlur = 0; // 通常時はシャドウなし
+                }
+                
+                ctx.fill();
+                
+                // 境界線
+                ctx.lineWidth = itemCount > 30 ? 2 : 4;
+                ctx.strokeStyle = '#ffffff';
+                ctx.stroke();
+
+                // テキスト（人名）の描画
+                ctx.save();
+                ctx.translate(centerX, centerY);
+                ctx.rotate(startAngle + sliceAngle / 2);
+                ctx.textAlign = "right";
+                ctx.fillStyle = "#ffffff";
+                
+                let fontSize = 32;
+                if (itemCount > 40) fontSize = 16;
+                else if (itemCount > 25) fontSize = 20;
+                else if (itemCount > 15) fontSize = 26;
+                
+                ctx.font = `bold ${fontSize}px 'M PLUS Rounded 1c', sans-serif`;
+                
+                let text = item.text;
+                let maxLen = itemCount > 30 ? 6 : 9;
+                if (text.length > maxLen) text = text.substring(0, maxLen - 1) + '..';
+                
+                // テキストのシャドウ (読みやすさのため)
+                ctx.shadowColor = "rgba(0,0,0,0.3)";
+                ctx.shadowBlur = 4;
+                
+                const textRadius = itemCount > 40 ? radius - 10 : radius - 40;
+                ctx.fillText(text, textRadius, fontSize * 0.35);
+                
+                ctx.restore();
+                startAngle = endAngle;
+            }
+
+            // 外側のリング
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, radius, 0, 2 * Math.PI);
+            ctx.lineWidth = 16;
+            ctx.strokeStyle = '#ffffff';
+            ctx.stroke();
+            
+            // 中央のピン
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, 40, 0, 2 * Math.PI);
+            ctx.fillStyle = 'white';
+            ctx.fill();
+            ctx.fillStyle = '#0d9488'; /* Teal color */
+            ctx.font = 'bold 20px "M PLUS Rounded 1c"';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.shadowBlur = 0;
+            ctx.fillText('GO', centerX, centerY);
+        }
+
+        // --- Game Logic ---
+        document.getElementById('spinBtn').addEventListener('click', spin);
+
+        function spin() {
+            if (isSpinning || eligibleItems.length === 0) return;
+            
+            const winnerIndex = Math.floor(Math.random() * eligibleItems.length);
+            const winnerItem = eligibleItems[winnerIndex];
+
+            initAudio();
+            isSpinning = true;
+            document.getElementById('spinBtn').disabled = true;
+            
+            // --- 演出開始 ---
+            document.body.classList.add('is-fullscreen');
+            document.getElementById('rouletteVisuals').classList.add('fullscreen-active', 'spinning-active');
+            
+            const spinDuration = settings.duration;
+            const startRotation = currentAngle;
+            
+            const sliceAngle = (2 * Math.PI) / eligibleItems.length;
+            
+            // 当選者のセグメントの真ん中より少し手前を停止位置とする
+            let angleToStop = winnerIndex * sliceAngle + (sliceAngle / 2);
+            
+            // ポインターが3時の位置（1.5 * PI）を指すように補正
+            const pointerAngle = 1.5 * Math.PI;
+            const offset = pointerAngle - angleToStop;
+            
+            // 5周〜8周の間でランダムに回転させ、最終的にoffsetの位置で止める
+            const fullSpins = Math.floor(Math.random() * 4 + 5); // 5〜8周
+            const finalRotation = startRotation + (Math.PI * 2 * fullSpins) + offset;
+            
+            const startTime = performance.now();
+            let lastSegmentIndex = -1;
+
+            // アニメーションループ
+            function animate(currentTime) {
+                const elapsed = currentTime - startTime;
+                
+                if (elapsed < spinDuration) {
+                    // イージング関数で滑らかに減速
+                    const progress = 1 - Math.pow(1 - elapsed / spinDuration, 3);
+                    const newAngle = startRotation + (finalRotation - startRotation) * progress;
+                    
+                    // チクタク音の制御
+                    const currentIdx = getSegmentIndexAtAngle(newAngle);
+                    if (currentIdx !== lastSegmentIndex) {
+                        playTickSound();
+                        lastSegmentIndex = currentIdx;
+                    }
+
+                    currentAngle = newAngle;
+                    drawRoulette();
+                    animationId = requestAnimationFrame(animate);
+                } else {
+                    // 停止
+                    currentAngle = finalRotation % (Math.PI * 2);
+                    document.getElementById('rouletteVisuals').classList.remove('spinning-active');
+                    
+                    // --- 当選ハイライト演出 ---
+                    isSpinning = false;
+                    winningItemIndex = winnerIndex;
+                    startHighlightReveal(winnerItem);
+                }
+            }
+
+            // 現在の角度がどのセグメント（参加者）を指しているか計算 (均等セグメント用)
+            function getSegmentIndexAtAngle(angle) {
+                let normAngle = angle % (2 * Math.PI);
+                if (normAngle < 0) normAngle += 2 * Math.PI;
+                const pointerPos = 1.5 * Math.PI; 
+                let effectiveAngle = pointerPos - normAngle;
+                if (effectiveAngle < 0) effectiveAngle += 2 * Math.PI;
+                
+                const slice = (2 * Math.PI) / eligibleItems.length;
+                return Math.floor(effectiveAngle / slice);
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        function startHighlightReveal(winnerItem) {
+             // 1. オーバーレイをフェードイン
+            const revealOverlay = document.getElementById('revealOverlay');
+            revealOverlay.classList.remove('hidden');
+            void revealOverlay.offsetWidth;
+            revealOverlay.classList.add('active');
+            
+            // 2. ハイライト点滅開始
+            isHighlighting = true;
+            const highlightStartTime = performance.now();
+            const highlightDuration = 2000; // 2秒間強調表示
+
+            function highlightLoop(currentTime) {
+                if (currentTime - highlightStartTime < highlightDuration) {
+                    drawRoulette(); // 強調描画関数を呼び出す
+                    requestAnimationFrame(highlightLoop);
+                } else {
+                    // 3. ハイライト終了、モーダル表示へ
+                    isHighlighting = false;
+                    drawRoulette(); // 通常描画に戻す
+                    revealOverlay.classList.remove('active');
+                    setTimeout(() => { 
+                         revealOverlay.classList.add('hidden');
+                         showResult(winnerItem);
+                    }, 300); // オーバーレイが消えるのを待つ
+                }
+            }
+            requestAnimationFrame(highlightLoop);
+        }
+
+        function showResult(winnerItem) {
+            playWinSound();
+            
+            const modal = document.getElementById('resultModal');
+            const content = document.getElementById('modalContent');
+            const resultText = document.getElementById('resultText');
+            const removeNotice = document.getElementById('removeNotice');
+            const spinTimestamp = document.getElementById('spinTimestamp');
+            
+            // タイムスタンプの取得と表示
+            const now = new Date();
+            const timeString = now.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            spinTimestamp.innerText = `抽選時刻: ${timeString}`;
+
+            // 当選結果をモーダルに表示
+            resultText.innerText = winnerItem.text;
+            resultText.style.background = `-webkit-linear-gradient(45deg, #0d9488, #10b981)`; // Teal colors
+            resultText.style.webkitBackgroundClip = 'text';
+            resultText.style.webkitTextFillColor = 'transparent';
+            
+            if (settings.removeOnWin) removeNotice.classList.remove('hidden');
+            else removeNotice.classList.add('hidden');
+
+            modal.classList.remove('hidden');
+            void modal.offsetWidth; // 強制再描画
+            modal.classList.remove('opacity-0');
+            content.classList.remove('scale-90');
+            content.classList.add('scale-100');
+
+            fireConfetti(); // 紙吹雪アニメーション
+            addToHistory(winnerItem.text, timeString, winnerItem.id); // IDも履歴に保存
+        }
+
+        function closeModal() {
+            const modal = document.getElementById('resultModal');
+            const content = document.getElementById('modalContent');
+            
+            modal.classList.add('opacity-0');
+            content.classList.remove('scale-100');
+            content.classList.add('scale-90');
+            
+            // 当選者自動削除
+            if (settings.removeOnWin && winningItemIndex > -1) {
+                setTimeout(() => {
+                    // eligibleItemsから選ばれたアイテムを、元のitemsリストから探して削除
+                    const winnerId = eligibleItems[winningItemIndex].id;
+                    const originalIndex = items.findIndex(item => item.id === winnerId);
+                    
+                    if (originalIndex !== -1) {
+                        items.splice(originalIndex, 1);
+                        saveItems();
+                        prepareEligibleItems(); // 抽選対象リストを更新
+                        renderList();
+                        drawRoulette();
+                        updateWinCountUI(); // 削除後もカウンター更新
+                    }
+
+                    winningItemIndex = -1;
+                }, 300);
+            } else {
+                // 削除しない場合でも、カウンターは更新
+                updateWinCountUI();
+            }
+            
+            setTimeout(() => {
+                modal.classList.add('hidden');
+                document.querySelectorAll('.confetti').forEach(el => el.remove());
+                
+                // --- 全画面表示モードを終了 ---
+                document.body.classList.remove('is-fullscreen');
+                document.getElementById('rouletteVisuals').classList.remove('fullscreen-active');
+                drawRoulette(); 
+                
+            }, 300);
+        }
+
+        // --- History Logic (省略) ---
+        function addToHistory(text, time, id) {
+            history.unshift({ text, time: time, id: id });
+            if (history.length > 500) history.pop(); // 最大500件保存
+            saveHistory();
+            updateHistoryUI(); // 履歴リストを更新
+        }
+        function getWinCounts() {
+            const counts = {};
+            items.forEach(item => { counts[item.text] = 0; });
+            history.forEach(h => {
+                if (counts.hasOwnProperty(h.text)) { counts[h.text]++; }
+            });
+            return counts;
+        }
+        function updateHistoryUI() {
+            const fullContainer = document.getElementById('historyListFull');
+            const miniContainer = document.getElementById('historyListMini');
+            const searchInput = document.getElementById('historySearchInput').value.toLowerCase();
+            fullContainer.innerHTML = '';
+            miniContainer.innerHTML = '';
+            
+            const filteredHistory = history.filter(h => h.text.toLowerCase().includes(searchInput));
+
+            if (filteredHistory.length === 0 && searchInput) {
+                 fullContainer.innerHTML = `<p class="text-sm text-gray-500 p-2 text-center">「${searchInput}」に一致する結果はありません。</p>`;
+                 history.slice(0, 5).forEach(renderMiniHistory);
+            } else if (history.length === 0) {
+                 fullContainer.innerHTML = '<p class="text-sm text-gray-500 p-2 text-center">履歴なし。</p>';
+                 miniContainer.innerHTML = '<span class="text-sm text-gray-400">履歴なし</span>';
+            } else {
+                filteredHistory.forEach((h, index) => {
+                    const div = document.createElement('div');
+                    div.className = 'flex justify-between items-center p-2 rounded-lg hover:bg-gray-100 transition';
+                    div.innerHTML = `<span class="font-bold text-gray-700 truncate text-sm">${h.text}</span><span class="text-xs text-gray-500 font-mono">${h.time}</span>`;
+                    fullContainer.appendChild(div);
+                });
+                history.slice(0, 5).forEach(renderMiniHistory);
+            }
+            document.getElementById('totalHistoryCount').innerText = history.length;
+            updateWinCountUI(); 
+        }
+
+        function renderMiniHistory(h) {
+             const miniContainer = document.getElementById('historyListMini');
+             const div = document.createElement('div');
+             div.className = 'flex-shrink-0 bg-teal-100 border border-teal-200 px-3 py-1 rounded-full text-sm text-teal-800 font-bold flex items-center gap-1';
+             div.innerText = h.text;
+             miniContainer.appendChild(div);
+        }
+        
+        function updateWinCountUI() {
+            const container = document.getElementById('winCountList');
+            const counts = getWinCounts();
+            container.innerHTML = '';
+
+            const sortedCounts = Object.entries(counts).sort(([, a], [, b]) => b - a);
+            const maxCount = sortedCounts.length > 0 ? sortedCounts[0][1] : 0;
+            const hasItems = items.length > 0;
+
+            if (!hasItems) {
+                container.innerHTML = '<p class="text-sm text-gray-500 p-2 text-center">リストが空です。</p>';
+                return;
+            }
+
+            sortedCounts.forEach(([name, count]) => {
+                const item = items.find(i => i.text === name);
+                const isExcluded = item ? item.isExcluded : false;
+                const progressWidth = maxCount > 0 ? (count / maxCount) * 100 : 0;
+
+                const countColor = count === 0 ? 'text-gray-400' : 'text-pink-600';
+                const textColor = isExcluded ? 'text-red-600 line-through' : 'text-gray-700';
+
+                const div = document.createElement('div');
+                div.className = `p-3 rounded-xl transition ${isExcluded ? 'bg-red-50 border border-red-200' : 'bg-white border border-gray-100 shadow-sm'}`;
+                div.innerHTML = `
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-sm font-bold ${textColor} truncate">${name}</span>
+                        <span class="text-xl font-extrabold ${countColor}">${count}回</span>
+                    </div>
+                    <div class="w-full bg-gray-200 rounded-full h-2">
+                        <div class="h-2 rounded-full" style="width: ${progressWidth}%; background-color: ${isExcluded ? '#ef4444' : '#ec4899'}"></div>
+                    </div>
+                `;
+                container.appendChild(div);
+            });
+        }
+
+        function clearHistory() {
+            if(!confirm('全ての抽選履歴 (当選回数データを含む) を完全に削除しますか？')) return; 
+            history = [];
+            saveHistory();
+            updateHistoryUI();
+        }
+
+        // --- List Management (リスト管理: 重み付けなし, 省略) ---
+        function renderList() {
+            const listContainer = document.getElementById('itemList');
+            const itemCountLabel = document.getElementById('itemCount');
+            listContainer.innerHTML = '';
+            
+            if (items.length === 0) {
+                 listContainer.innerHTML = '<p class="text-sm text-gray-500 p-2 text-center">リストなし</p>';
+            }
+
+            items.forEach((item, index) => {
+                const isExcluded = item.isExcluded;
+                const div = document.createElement('div');
+                div.className = `flex items-center justify-between p-3 mb-2 rounded-xl border transition ${isExcluded ? 'bg-red-50 border-red-200 opacity-80' : 'bg-white border-gray-100 shadow-sm'}`;
+                
+                const itemColor = isExcluded ? '#dc2626' : palette[index % palette.length];
+
+                div.innerHTML = `
+                    <div class="flex items-center flex-1 min-w-0">
+                        <div class="w-3 h-8 rounded-full mr-3 shrink-0" style="background-color: ${itemColor}"></div>
+                        <div class="flex flex-col min-w-0">
+                            <span class="font-bold ${isExcluded ? 'text-red-700 line-through' : 'text-gray-700'} truncate text-base">${item.text}</span>
+                            <span class="text-xs ${isExcluded ? 'text-red-500' : 'text-gray-400'}">${isExcluded ? '抽選対象外' : '抽選対象'}</span>
+                        </div>
+                    </div>
+                    
+                    <div class="flex items-center gap-2 shrink-0 ml-3">
+                        <!-- 除外トグル -->
+                        <div class="relative inline-block w-10 align-middle select-none">
+                            <input type="checkbox" id="excludeToggle-${index}" ${isExcluded ? 'checked' : ''} class="exclude-checkbox absolute block w-5 h-5 rounded-full bg-white border-2 appearance-none cursor-pointer" onchange="toggleExclusion('${item.id}', this.checked)"/>
+                            <label for="excludeToggle-${index}" class="exclude-label block overflow-hidden h-5 rounded-full ${isExcluded ? 'bg-red-300' : 'bg-gray-300'} cursor-pointer"></label>
+                        </div>
+
+                        <!-- 削除ボタン -->
+                        <button onclick="removeItem('${item.id}')" class="text-gray-300 hover:text-red-500 transition p-1 shrink-0">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                        </button>
+                    </div>
+                `;
+                listContainer.appendChild(div);
+            });
+            itemCountLabel.innerText = items.length;
+            prepareEligibleItems(); 
+            drawRoulette();
+            updateWinCountUI(); 
+        }
+
+        function toggleExclusion(itemId, isChecked) {
+            const item = items.find(i => i.id === itemId);
+            if (item) {
+                item.isExcluded = isChecked;
+                saveItems();
+                renderList(); 
+                drawRoulette(); 
+            }
+        }
+
+        function handleEnter(e) { if (e.key === 'Enter') addItem(); }
+
+        function addItem() {
+            const input = document.getElementById('itemInput');
+            const val = input.value.trim();
+            if (val) {
+                if(items.length >= 50) { alert('最大50人までです'); return; }
+                items.push(createItem(val)); 
+                input.value = '';
+                saveItems();
+                renderList();
+                drawRoulette();
+            }
+        }
+
+        function removeItem(itemId) {
+            if (isSpinning) return;
+            const index = items.findIndex(item => item.id === itemId);
+            if (index > -1) { items.splice(index, 1); }
+            saveItems();
+            renderList();
+            drawRoulette();
+        }
+        
+        function resetItems() {
+            if (isSpinning) return;
+            if(!confirm('リストの内容をすべて削除しますか？')) return;
+            items = [];
+            saveItems();
+            renderList();
+            drawRoulette();
+        }
+
+        // --- Export Feature (省略) ---
+        function exportCurrentList() {
+            if (items.length === 0) { alert('エクスポートするリストがありません。'); return; }
+            let exportText = "氏名,抽選対象\n";
+            items.forEach(item => {
+                const eligibility = item.isExcluded ? '対象外' : '対象';
+                exportText += `${item.text},${eligibility}\n`;
+            });
+
+            const date = new Date().toISOString().slice(0, 10);
+            const fileName = `RouletteList_${date}.csv`;
+            const blob = new Blob([exportText], { type: 'text/csv;charset=utf-8' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            alert(`リストを「${fileName}」としてエクスポートしました。`);
+        }
+
+
+        // --- Import Modal Logic (省略) ---
+        function openImportModal() {
+            const modal = document.getElementById('importModal');
+            const content = document.getElementById('importModalContent');
+            document.getElementById('importTextArea').value = items.map(item => item.text).join('\n');
+            modal.classList.remove('hidden');
+            void modal.offsetWidth; 
+            modal.classList.remove('opacity-0');
+            content.classList.remove('scale-90');
+            content.classList.add('scale-100');
+        }
+
+        function closeImportModal() {
+            const modal = document.getElementById('importModal');
+            const content = document.getElementById('importModalContent');
+            modal.classList.add('opacity-0');
+            content.classList.remove('scale-100');
+            content.classList.add('scale-90');
+            setTimeout(() => { modal.classList.add('hidden'); }, 300);
+        }
+
+        function importItems() {
+            const textArea = document.getElementById('importTextArea');
+            const rawText = textArea.value;
+            const newNames = rawText.split('\n').map(name => name.trim()).filter(name => name.length > 0);
+            if (newNames.length === 0) { alert('有効な名前が入力されていません。'); return; }
+            if (newNames.length > 50) { alert(`名前が50人を超えています。(${newNames.length}人) 50人以下に減らしてください。`); return; }
+            items = newNames.map(name => createItem(name, false));
+            saveItems();
+            prepareEligibleItems();
+            renderList();
+            drawRoulette();
+            closeImportModal();
+            alert(`リストに${items.length}人を読み込みました！`);
+        }
+
+        // --- Multi-List Management (省略) ---
+        function renderSavedLists() {
+            const container = document.getElementById('savedListsContainer');
+            container.innerHTML = '';
+            
+            const listNames = Object.keys(savedLists);
+            if (listNames.length === 0) {
+                container.innerHTML = '<p class="text-sm text-gray-400 p-2">保存されたリストはありません。</p>';
+                return;
+            }
+
+            listNames.forEach(name => {
+                const listData = savedLists[name];
+                const totalItems = listData.length;
+                const excludedCount = listData.filter(item => item.isExcluded).length;
+
+                const div = document.createElement('div');
+                div.className = 'flex items-center justify-between bg-white p-3 rounded-xl shadow-sm border border-gray-100';
+                div.innerHTML = `
+                    <div class="flex flex-col min-w-0">
+                        <span class="font-bold text-gray-700 truncate text-base">${name}</span>
+                        <span class="text-xs text-gray-500">${totalItems}名 (対象外: ${excludedCount}名)</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button onclick="loadList('${name}')" class="bg-blue-100 hover:bg-blue-200 text-blue-700 px-3 py-1.5 rounded-lg font-bold text-xs transition whitespace-nowrap active:scale-95">
+                            読み込み
+                        </button>
+                        <button onclick="deleteList('${name}')" class="text-gray-400 hover:text-red-600 transition p-1">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                        </button>
+                    </div>
+                `;
+                container.appendChild(div);
+            });
+        }
+
+        function saveCurrentList() {
+            const listNameInput = document.getElementById('listNameInput');
+            let name = listNameInput.value.trim();
+
+            if (!name) { alert('リスト名を入力してください。'); return; }
+            if (items.length === 0) { alert('リストにアイテムがありません。'); return; }
+
+            if (savedLists[name] && !confirm(`「${name}」は既に存在します。上書きしますか？`)) { return; }
+
+            savedLists[name] = items.map(item => ({ 
+                text: item.text, 
+                weight: 1,
+                isExcluded: item.isExcluded 
+            })); 
+            saveSavedLists();
+            renderSavedLists();
+            listNameInput.value = '';
+            alert(`リスト「${name}」を保存しました！`);
+        }
+
+        function loadList(name) {
+            if (isSpinning) return;
+            if (!confirm(`リスト「${name}」を読み込み、現在のリストを上書きしますか？`)) { return; }
+
+            items = savedLists[name].map(item => createItem(item.text, item.isExcluded));
+            
+            saveItems();
+            prepareEligibleItems();
+            renderList();
+            drawRoulette();
+            document.getElementById('listNameInput').value = name;
+            alert(`リスト「${name}」を読み込みました！`);
+        }
+
+        function deleteList(name) {
+            if (confirm(`リスト「${name}」を完全に削除しますか？`)) {
+                delete savedLists[name];
+                saveSavedLists();
+                renderSavedLists();
+            }
+        }
+        
+        // --- Settings Logic (省略) --- 
+        function applySettingsToUI() {
+            document.getElementById('soundToggle').checked = settings.soundEnabled;
+            document.getElementById('removeOnWinToggle').checked = settings.removeOnWin;
+            document.getElementById('volumeSlider').value = settings.volume * 100;
+            document.getElementById('volLabel').innerText = Math.round(settings.volume * 100) + '%';
+            document.getElementById('soundTypeSelect').value = settings.soundType;
+            const durationSec = settings.duration / 1000;
+            document.getElementById('durationSlider').value = durationSec;
+            document.getElementById('durationLabel').innerText = durationSec + '秒';
+        }
+
+        function saveSettings() {
+            settings.soundEnabled = document.getElementById('soundToggle').checked;
+            settings.removeOnWin = document.getElementById('removeOnWinToggle').checked;
+            saveSettingsState();
+        }
+
+        function updateVolume(val) {
+            settings.volume = val / 100;
+            document.getElementById('volLabel').innerText = val + '%';
+            saveSettingsState();
+            if(settings.soundEnabled) { initAudio(); playTickSound(true); }
+        }
+
+        function updateDuration(val) {
+            settings.duration = val * 1000;
+            document.getElementById('durationLabel').innerText = val + '秒';
+            saveSettingsState();
+        }
+
+        function updateSoundType(val) {
+            settings.soundType = val;
+            saveSettingsState();
+            if(settings.soundEnabled) { initAudio(); playWinSound(true); }
+        }
+
+        // --- Audio Logic (省略) ---
+        function initAudio() {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        }
+
+        function playTickSound(isPreview = false) {
+            if (!settings.soundEnabled || !audioCtx) return;
+            const now = audioCtx.currentTime;
+            const vol = isPreview ? settings.volume * 0.5 : settings.volume;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            if (settings.soundType === 'game') {
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(600, now);
+                osc.frequency.exponentialRampToValueAtTime(100, now + 0.05);
+                gain.gain.setValueAtTime(vol * 0.3, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+            } else if (settings.soundType === 'drum') {
+                const bufferSize = audioCtx.sampleRate * 0.05;
+                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+                const noise = audioCtx.createBufferSource();
+                noise.buffer = buffer;
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.value = 1000;
+                noise.connect(filter);
+                filter.connect(gain);
+                gain.gain.setValueAtTime(vol * 0.8, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+                noise.start(now);
+                return;
+            } else {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(800, now);
+                osc.frequency.exponentialRampToValueAtTime(300, now + 0.05);
+                gain.gain.setValueAtTime(vol * 0.5, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+            }
+            osc.start(now);
+            osc.stop(now + 0.05);
+        }
+
+        function playWinSound(isPreview = false) {
+            if (!settings.soundEnabled || !audioCtx) return;
+            const now = audioCtx.currentTime;
+            const vol = isPreview ? settings.volume * 0.5 : settings.volume;
+            
+            if (settings.soundType === 'game') {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(440, now);
+                osc.frequency.linearRampToValueAtTime(880, now + 0.1);
+                osc.frequency.linearRampToValueAtTime(1760, now + 0.4);
+                gain.gain.setValueAtTime(0, now);
+                gain.gain.linearRampToValueAtTime(vol * 0.2, now + 0.05);
+                gain.gain.linearRampToValueAtTime(0, now + 0.4);
+                osc.start(now);
+                osc.stop(now + 0.4);
+            } else if (settings.soundType === 'drum') {
+                const bufferSize = audioCtx.sampleRate * 1.5;
+                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+                const noise = audioCtx.createBufferSource();
+                noise.buffer = buffer;
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = 'highpass';
+                filter.frequency.value = 1000;
+                const gain = audioCtx.createGain();
+                noise.connect(filter);
+                filter.connect(gain);
+                gain.connect(audioCtx.destination);
+                gain.gain.setValueAtTime(vol * 0.8, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 1.0);
+                noise.start(now);
+            } else {
+                const notes = [523.25, 659.25, 783.99, 1046.50]; 
+                notes.forEach((freq, i) => {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    const startTime = now + i * 0.1;
+                    osc.type = 'sine';
+                    osc.frequency.value = freq;
+                    gain.gain.setValueAtTime(0, startTime);
+                    gain.gain.linearRampToValueAtTime(vol, startTime + 0.05);
+                    gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.5);
+                    osc.start(startTime);
+                    osc.stop(startTime + 0.5);
+                });
+            }
+        }
+
+        // --- Confetti Logic (紙吹雪) ---
+        function fireConfetti() {
+            const colors = ['#0d9488', '#10b981', '#fcd34d', '#3b82f6', '#ef4444', '#a7f3d0'];
+            for (let i = 0; i < 100; i++) {
+                const conf = document.createElement('div');
+                conf.className = 'confetti';
+                conf.style.left = Math.random() * 100 + 'vw';
+                conf.style.backgroundColor = colors[Math.floor(Math.random() * colors.length)];
+                conf.style.animation = `confetti-fall ${Math.random() * 3 + 2}s linear forwards`;
+                conf.style.animationDelay = Math.random() * 0.5 + 's';
+                document.body.appendChild(conf);
+            }
+        }
+
+        window.addEventListener('resize', () => { drawRoulette(); });
+    </script>
+</body>
+</html>
